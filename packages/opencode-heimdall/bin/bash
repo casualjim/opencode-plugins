@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+if [ -n "${HEIMDALL_REDACT_KEYS-}" ]; then
+    exec node "${0%/*}/redact-shell.mjs" "$@"
+fi
+
+binary=${HEIMDALL_SANDBOX_BINARY:?Missing Heimdall sandbox binary}
+policy=${HEIMDALL_SANDBOX_POLICY:?Missing Heimdall sandbox policy}
+if [ "$#" -ne 2 ] || [ "$1" != "-c" ] || [ "$2" != "${HEIMDALL_SANDBOX_COMMAND-}" ]; then
+    echo "Heimdall refused a shell command that changed after sandbox policy was prepared." >&2
+    exit 126
+fi
+unset HEIMDALL_SANDBOX_BINARY HEIMDALL_SANDBOX_POLICY HEIMDALL_SANDBOX_COMMAND
+
+exec "$binary" exec --policy - <<EOF
+$policy
+EOF

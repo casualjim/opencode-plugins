@@ -1,0 +1,26 @@
+{
+  "name": "@casualjim/opencode-heimdall",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src", "lib", "bin"],
+  "license": "MIT",
+  "dependencies": {
+     "@casualjim/heimdall-sandbox": "^0.3.2",
+    "ignore": "^7.0.17",
+    "jsonc-parser": "^3.3.1",
+    "shell-quote": "^1.12.0"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": "2.6.7",
+    "effect": "4.1.0"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.6.7",
+    "@types/shell-quote": "^1.7.5",
+    "effect": "4.1.0"
+  }
+}
