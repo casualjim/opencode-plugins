@@ -10,7 +10,7 @@
   "files": ["src", "skills"],
   "license": "MIT",
   "scripts": {
-    "typecheck": "tsc --project ../../tsconfig.json",
+    "typecheck": "bun check --no-script --project ../../tsconfig.json",
     "pack:check": "npm pack --dry-run",
     "check": "bun run typecheck && bun run pack:check"
   },

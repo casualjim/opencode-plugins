@@ -11,16 +11,15 @@ import { exec } from "./process.js";
 const disableMarker = ".pi-jujutsu-status-off";
 const agentsJjBlockStart = "<!-- pi-jj-git-align:jjtips:start -->";
 const agentsJjBlockEnd = "<!-- pi-jj-git-align:jjtips:end -->";
-const agentsJjGuidance = `${agentsJjBlockStart}
-## Jujutsu Version Control
-- Use JJ for local work: \`jj status\`, \`jj diff\`, \`jj log\`, \`jj describe -m "message"\`, \`jj new <bookmark>\`, \`jj op log\`, and \`jj undo\`.
-- Do not use Git staged-index workflows: no \`git add\`, \`git commit\`, \`git diff --cached\`, or \`git pull --rebase\`.
-- After completing coherent agent-owned work in \`@\`, run \`jj describe -m "message"\`, move the target bookmark to \`@\`, then run \`jj new <bookmark>\` so \`@\` becomes an empty working-copy change and \`@-\` is the completed change.
-- Avoid the footgun sequence \`jj new --no-edit\` followed by moving a bookmark to \`@-\` unless you have verified that \`@-\` is actually the completed change.
-- Before declaring work pushed or clean, verify publish alignment: \`@\` is empty, \`@-\` is the completed change, the target bookmark plus \`<branch>@git\` and \`<branch>@origin\` point to \`@-\`, Git HEAD is attached to the branch, and \`git status --short --branch\` is clean.
-- If \`jj status\` is dirty before you start, treat it as pre-existing user work unless explicitly told to continue it.
-- For off-machine backup or publishing, prefer \`/jj-align-push [branch]\`; it can finish dirty described \`@\` by moving the bookmark to \`@\` and creating a fresh empty \`@\` on that bookmark.
-${agentsJjBlockEnd}`;
+export const jjGuidance = `## Jujutsu Version Control
+- Use JJ for version control, even in a Git-colocated repo, unless the user asks for Git or JJ has no equivalent. JJ tracks working-copy edits without staging.
+- Use \`jj diff --git\` and \`jj show --git\` for Git-format patches.
+- Check \`jj status\` before making changes. Preserve work already present unless the user asks you to continue it.
+- When \`@\` contains only the changes you intend to commit, prefer \`jj commit -m "message"\`. It records the change and opens a fresh working copy.
+- After amending or finalizing a change, leave \`@\` as an empty, undescribed child of that change. Run \`jj new\` if \`@\` is still on the completed change. Check with \`jj status\` before reporting completion.
+- If unrelated edits keep \`@\` from being empty, report that and leave those edits intact. Do not commit or discard them without permission.
+- For off-machine backup or publishing, prefer \`/jj-align-push [branch]\`. After publishing, verify that the target bookmark, \`<branch>@git\`, and \`<branch>@origin\` all point to the completed change at \`@-\`. Check that Git HEAD is attached to the branch and \`git status --short --branch\` is clean.`;
+const agentsJjGuidance = `${agentsJjBlockStart}\n${jjGuidance}\n${agentsJjBlockEnd}`;
 
 type ChangeCounts = { added: number; modified: number; removed: number };
 type RevInfo = {

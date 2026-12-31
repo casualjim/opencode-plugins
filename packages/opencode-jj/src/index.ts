@@ -3,12 +3,15 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { Plugin, Skill } from "@opencode/plugin";
 import { Schema } from "effect";
-import { buildJjStatus, publishStatus, statusBaseline } from "./align.js";
+import { buildJjStatus, jjGuidance, publishStatus, statusBaseline } from "./align.js";
 import { commands, stackCommand, type CommandName } from "./commands.js";
 import type { Interaction, Notice } from "./interaction.js";
+import { jjRoot, runJj } from "./jj.js";
 import { Jj } from "./rpc.js";
 import { JjRuntime, type SessionState } from "./runtime.js";
 import { createSettingsStore, settingsFile } from "./settings.js";
+import { createJjVcs } from "./vcs.js";
+import { createJjWorktree } from "./worktree.js";
 
 type SessionID = Parameters<Plugin.Context["session"]["get"]>[0]["sessionID"];
 const skillPath = fileURLToPath(new URL("../skills/jj-stacked-pr/SKILL.md", import.meta.url));
@@ -268,10 +271,35 @@ export default Plugin.define({
       });
     });
 
+    const root = await jjRoot(ctx.location.directory);
+    if (root) {
+      await ctx.vcs.transform((editor) => {
+        editor.add(createJjVcs(root));
+        editor.default.set("jj");
+      });
+      const canonical = ctx.location.project.canonical === root ? root : await jjRoot(ctx.location.project.canonical);
+      const workspaceHelp = canonical ? await runJj(canonical, ["workspace", "add", "--help"]).catch(() => "") : "";
+      if (canonical && workspaceHelp.includes("--colocate")) {
+        await ctx.worktree.transform((editor) => {
+          editor.add(createJjWorktree(canonical));
+        });
+      }
+    }
+
     await ctx.session.hook("prompt", (event) => {
       event.metadata = { ...event.metadata, jjCheckpointOrigin: event.messageID };
     });
-    await ctx.session.hook("context", async ({ sessionID, messages }) => {
+    await ctx.session.hook("context", async (event) => {
+      if (root) {
+        if (!event.system.some(({ text }) => text.includes(jjGuidance))) {
+          event.system.push({ type: "text", text: jjGuidance });
+        }
+        const instructions = event.options.claudeCodeInstructions;
+        if (typeof instructions === "string" && !instructions.includes(jjGuidance)) {
+          event.options.claudeCodeInstructions = [instructions, jjGuidance].filter(Boolean).join("\n\n");
+        }
+      }
+      const { sessionID, messages } = event;
       const origin = [...messages].reverse().find((message) => message.role === "user" && typeof message.metadata?.jjCheckpointOrigin === "string")
         ?.metadata?.jjCheckpointOrigin;
       if (typeof origin !== "string") return;

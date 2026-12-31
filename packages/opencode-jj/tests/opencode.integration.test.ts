@@ -1,6 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,13 +14,14 @@ const jj = spawnSync("jj", ["--version"]);
 const script = spawnSync("script", ["--version"]);
 const supported = process.platform !== "win32" && /\bv?2\.6\.7\b/.test(host.stdout ?? "") && jj.status === 0;
 
-function provider() {
+function provider(onRequest: (messages: { role: string; content?: unknown }[]) => void) {
   return createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const { messages } = JSON.parse(Buffer.concat(chunks).toString()) as {
       messages: { role: string; content?: unknown }[];
     };
+    onRequest(messages);
     const lastUser = messages.map(({ role }) => role).lastIndexOf("user");
     const prompt = String(messages[lastUser]?.content);
     let tool: { name: string; input: object } | undefined;
@@ -120,13 +121,15 @@ throw new Error("Unexpected gh invocation: " + process.argv.slice(2).join(" "));
   run("git", "push", "-u", "origin", "main");
   run("jj", "git", "init", "--colocate");
   run("jj", "describe", "-m", "first change");
-  const net = provider();
+  let systemInstructions = "";
+  const net = provider((messages) => {
+    systemInstructions = messages.filter(({ role }) => role === "system").map(({ content }) => content).join("\n");
+  });
   net.listen(0, "127.0.0.1");
   await once(net, "listening");
   const address = net.address();
   if (!address || typeof address === "string") throw new Error("Missing fixture port");
   await writeFile(join(cwd, "opencode.json"), JSON.stringify({
-    plugins: [fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "")],
     model: "fixture/fixture",
     providers: {
       fixture: {
@@ -142,6 +145,9 @@ throw new Error("Unexpected gh invocation: " + process.argv.slice(2).join(" "));
     ],
   }));
   await mkdir(join(home, "config", "opencode"), { recursive: true });
+  await writeFile(join(home, "config", "opencode", "opencode.json"), JSON.stringify({
+    plugins: [fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "")],
+  }));
   const settings = join(home, "config", "opencode", "jj.json");
   await writeFile(settings, JSON.stringify({ promptForInit: false, autoSyncOnPublish: false }));
   const server = spawn("opencode", ["serve", "--hostname", "127.0.0.1", "--port", "0", "--print-logs", "--log-level", "debug"], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -157,8 +163,9 @@ throw new Error("Unexpected gh invocation: " + process.argv.slice(2).join(" "));
     }
     if (!endpoint) throw new Error(`OpenCode failed to start: ${errors}`);
     async function api<T>(path: string, input?: object, method = input ? "POST" : "GET", directory = cwd): Promise<T> {
-      const params = new URLSearchParams({ "location[directory]": directory });
-      const response = await fetch(`${endpoint}/api/${path}?${params}`, {
+      const url = new URL(`${endpoint}/api/${path}`);
+      url.searchParams.set("location[directory]", directory);
+      const response = await fetch(url, {
         method,
         headers: {
           authorization: `Basic ${Buffer.from(`opencode:${env.OPENCODE_PASSWORD}`).toString("base64")}`,
@@ -211,11 +218,70 @@ throw new Error("Unexpected gh invocation: " + process.argv.slice(2).join(" "));
       expect(available).toContain(`"${name}"`);
     }
     expect(JSON.stringify(await api("skill"))).toContain("jj-stacked-pr");
+    const vcsInfo = await until(async () => {
+      const info = await api<{ data: { provider?: string } }>("vcs");
+      return info.data.provider === "jj" ? info : undefined;
+    });
+    expect(vcsInfo).toMatchObject({ data: { branch: { default: "trunk()" } } });
+    expect(await api("vcs/base")).toMatchObject({ data: { ref: "trunk()" } });
+    run("jj", "bookmark", "create", "jj-review-base", "-r", "@-");
+    expect(await api("vcs/branch?search=jj-review&limit=1")).toMatchObject({ data: ["jj-review-base"] });
+
+    const projects = await api<{ id: string; canonical: string }[]>("project");
+    const projectID = projects.find(({ canonical }) => canonical === cwd)?.id;
+    expect(projectID).toBeDefined();
+    const workspace = await api<{ directory: string }>("worktree", {
+      projectID, branch: "jj-review-base", name: "jj-fixture", directory: join(home, "worktrees"),
+    });
+    expect((await lstat(join(workspace.directory, ".git"))).isFile()).toBe(true);
+    expect((await lstat(join(workspace.directory, ".jj"))).isDirectory()).toBe(true);
+    expect(await readFile(join(workspace.directory, "state.txt"), "utf8")).toBe("before the turn\n");
+    await api("worktree/refresh", { projectID });
+    expect(await api(`worktree?projectID=${projectID}`)).toContainEqual({
+      directory: workspace.directory, strategy: "opencode-jj",
+    });
+    await writeFile(join(workspace.directory, "state.txt"), "workspace edit\n");
+    await api("session", { title: "JJ worktree", location: { directory: workspace.directory } });
+    await until(async () => {
+      const info = await api<{ data: { provider?: string } }>("vcs", undefined, "GET", workspace.directory);
+      return info.data.provider === "jj" ? true : undefined;
+    });
+    expect(await api("vcs/diff?mode=working", undefined, "GET", workspace.directory)).toMatchObject({
+      data: expect.arrayContaining([expect.objectContaining({ file: "state.txt", patch: expect.stringContaining("+workspace edit") })]),
+    });
+    run("jj", "bookmark", "delete", "jj-review-base");
+
+    const guidanceSession = await api<{ data: { id: string } }>("session", { title: "JJ guidance" });
+    await api(`session/${guidanceSession.data.id}/prompt`, { text: "verify automatic JJ guidance" });
+    await api(`experimental/session/${guidanceSession.data.id}/wait`, {});
+    expect(systemInstructions).toContain('jj commit -m "message"');
+    const agentsPath = join(cwd, "AGENTS.md");
     await command("jj-ensure");
-    expect(await readFile(join(cwd, "AGENTS.md"), "utf8")).toContain("Jujutsu Version Control");
+    expect(await readFile(agentsPath, "utf8")).toContain('`jj commit -m "message"`');
+
+    await writeFile(agentsPath, `# Project instructions
+
+Keep this project guidance.
+
+<!-- pi-jj-git-align:jjtips:start -->
+## Jujutsu Version Control
+Finalize changes with jj describe, then move the bookmark and run jj new.
+<!-- pi-jj-git-align:jjtips:end -->
+`);
+    await command("jj-ensure");
+    const guidance = await readFile(agentsPath, "utf8");
+    expect(guidance).toContain("Keep this project guidance.");
+    expect(guidance).toContain('`jj commit -m "message"`');
+    expect(guidance).toContain("`jj diff --git`");
+    expect(guidance).not.toContain("Finalize changes with jj describe");
 
     await prompt("change the file");
     expect(await readFile(join(cwd, "state.txt"), "utf8")).toBe("after the turn\n");
+    const fileStatus = { file: "state.txt", additions: 1, deletions: 1, status: "modified" };
+    expect(await api("vcs/status")).toMatchObject({ data: expect.arrayContaining([fileStatus]) });
+    expect(await api("vcs/diff?mode=working")).toMatchObject({
+      data: expect.arrayContaining([{ ...fileStatus, patch: expect.stringContaining("+after the turn") }]),
+    });
     const checkpoint = await until(async () => {
       const first = (await checkpoints()).output.checkpoints[0];
       return first?.hasAfter ? first : undefined;
@@ -232,6 +298,16 @@ throw new Error("Unexpected gh invocation: " + process.argv.slice(2).join(" "));
     expect(await readFile(join(cwd, "state.txt"), "utf8")).toBe("after the turn\n");
     await api("location/reload", {});
     await until(async () => JSON.stringify(await api("command")).includes('"jj-checkpoints"') ? true : undefined);
+    const removal = { projectID, directory: workspace.directory };
+    await expect(api("worktree", { ...removal, force: false }, "DELETE")).rejects.toThrow(/forceRequired.*true/);
+    await api("worktree", { ...removal, force: true }, "DELETE");
+    await expect(lstat(workspace.directory)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(run("jj", "workspace", "list")).not.toContain("opencode-");
+    const clean = await api<{ directory: string }>("worktree", {
+      projectID, name: "clean-workspace", directory: join(home, "worktrees"),
+    });
+    await api("worktree", { projectID, directory: clean.directory, force: false }, "DELETE");
+    await expect(lstat(clean.directory)).rejects.toMatchObject({ code: "ENOENT" });
     expect((await checkpoints()).output).toMatchObject({
       checkpoints: [{ id: checkpoint.id, hasAfter: true }], canUndo: true,
     });
@@ -292,6 +368,11 @@ throw new Error("Unexpected gh invocation: " + process.argv.slice(2).join(" "));
     run("jj", "new", "-m", "second change");
     await writeFile(join(cwd, "second.txt"), "second change\n");
     run("jj", "status");
+    const committed = await api<{ data: { file: string }[] }>("vcs/diff?mode=committed");
+    expect(committed.data.map(({ file }) => file)).toContain("state.txt");
+    expect(committed.data.map(({ file }) => file)).not.toContain("second.txt");
+    const branch = await api<{ data: { file: string }[] }>("vcs/diff?mode=branch&base=main");
+    expect(branch.data.map(({ file }) => file)).toEqual(expect.arrayContaining(["state.txt", "second.txt"]));
     await command("jj-pr-plan", "plain");
     expect(await pending()).toContain("first change");
     await prompt("preview the stack");

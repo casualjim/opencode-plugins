@@ -14,6 +14,22 @@ Run `bun install` in the workspace first. Install `jj` on the OpenCode server;
 stacked PR and publish alignment workflows also use `git` and, for GitHub PRs,
 an authenticated `gh` CLI.
 
+## Review and worktrees
+
+In a JJ checkout, OpenCode uses JJ for repository status, the bookmark picker,
+and Review diffs. Working-copy diffs show `@` against its parents. Branch diffs
+compare `trunk()` or the selected base against `@`. Committed diffs exclude `@`.
+
+OpenCode creates session worktrees with `jj workspace add --colocate`. Choose a
+starting bookmark or revision, or let JJ choose the default. The plugin only
+manages workspaces it created. OpenCode asks for force confirmation before
+removing a workspace with changes or untracked files, including ignored files.
+Managed worktrees require JJ 0.46 or newer for `jj workspace add --colocate`.
+
+OpenCode still uses Git or Mercurial for project discovery and Git for its native
+session snapshots. Use a Git-colocated JJ checkout for OpenCode-managed
+worktrees. If you initialize JJ after the location loads, run `/reload`.
+
 ## Checkpoints and rewind
 
 Each delivered user turn records a JJ revision, change ID, and operation before
@@ -53,6 +69,13 @@ and persist across reloads.
 The model can use `jj_stack_pr_flow` and `jj_vcs`. `jj_stack_pr_flow` runs its
 action immediately unless `queue: true` is requested, and defaults to dry-run
 for publish. The package registers the `jj-stacked-pr` skill in OpenCode.
+
+The plugin gives agents JJ guidance automatically in JJ checkouts. Run
+`/jj-ensure` to write or refresh the same guidance in `AGENTS.md` for other
+tools. The guidance is adapted from
+[`opencode-jj-vcs`](https://github.com/afgomez/opencode-jj-vcs/blob/399674fd1ea4116d66a374654353920921b74607/src/instructions.md).
+This plugin works on its own. If you already have `opencode-jj-vcs` configured,
+remove it from your `plugins` list to avoid registering two providers.
 
 ## Settings
 
