@@ -182,9 +182,11 @@ export default Plugin.define({
 					const mode = prompt.text.trim().toLowerCase();
 					if (mode === "on" || mode === "off") sessions.setMode(sessionID, mode === "on");
 					const sandbox = sessions.config(effective(sessionID), sessionID);
+					const text = `Heimdall sandbox is ${sandbox.enabled ? "on" : "off"} for this session’s tools.`;
 					yield* ctx.session.synthetic({
 						sessionID,
-						text: `Heimdall sandbox is ${sandbox.enabled ? "on" : "off"} for this session’s tools.`,
+						text,
+						description: text,
 						resume: false,
 					});
 				}),

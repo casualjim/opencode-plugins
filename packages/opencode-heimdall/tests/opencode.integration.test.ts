@@ -10,6 +10,7 @@ import { expect, test } from "vitest";
 
 const version = spawnSync("opencode", ["--version"], { encoding: "utf8" });
 const supportsIntegration = process.platform !== "win32" && /\bv?2\.6\.7\b/.test(version.stdout ?? "");
+const script = spawnSync("script", ["--version"]);
 const testSecret = "fixture-secret-value";
 
 interface Call {
@@ -153,19 +154,20 @@ test.skipIf(!supportsIntegration).each([
 	}));
 
 	const password = "local-heimdall-test";
+	const env = {
+		...process.env,
+		HOME: home,
+		XDG_CONFIG_HOME: join(home, "config"),
+		XDG_DATA_HOME: join(home, "data"),
+		XDG_CACHE_HOME: join(home, "cache"),
+		XDG_STATE_HOME: join(home, "state"),
+		OPENCODE_PASSWORD: password,
+		FIXTURE_SECRET: testSecret,
+		FIXTURE_INVOCATIONS: invocationLog,
+	};
 	const server = spawn("opencode", ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
 		cwd,
-		env: {
-			...process.env,
-			HOME: home,
-			XDG_CONFIG_HOME: join(home, "config"),
-			XDG_DATA_HOME: join(home, "data"),
-			XDG_CACHE_HOME: join(home, "cache"),
-			XDG_STATE_HOME: join(home, "state"),
-			OPENCODE_PASSWORD: password,
-			FIXTURE_SECRET: testSecret,
-			FIXTURE_INVOCATIONS: invocationLog,
-		},
+		env,
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	const exited = once(server, "exit");
@@ -234,6 +236,30 @@ test.skipIf(!supportsIntegration).each([
 		expect(requests.join("\n")).not.toMatch(/private-file-marker|env-file-marker|fixture-secret-value/);
 		expect(invocations().map(({ command }) => command)).toEqual([["bash", "-c", "printf available"]]);
 		expect(invocations()[0].filesystem.grants).toBeUndefined();
+
+		if (script.status === 0) {
+			const terminal = spawn("script", ["-q", "-e", "-c",
+				`stty rows 36 cols 120 && exec opencode --server ${endpoint} --session ${guarded.id}`, "/dev/null"],
+			{ cwd, env: { ...env, TERM: "xterm-256color" }, stdio: ["pipe", "pipe", "pipe"] });
+			const stopped = once(terminal, "exit");
+			let screen = "";
+			const visibleText = () => screen.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
+			const displays = (text: string) => visibleText().replace(/\s+/g, "").includes(text.replace(/\s+/g, ""));
+			terminal.stdout.setEncoding("utf8").on("data", (chunk: string) => { screen += chunk; });
+			terminal.stderr.setEncoding("utf8").on("data", (chunk: string) => { screen += chunk; });
+			try {
+				await until(async () => displays("fixture complete") ? true : undefined);
+				terminal.stdin.write("/sandbox status");
+				await setTimeout(200);
+				terminal.stdin.write("\r");
+				await until(async () => displays("Heimdall sandbox is on for this session’s tools.") ? true : undefined);
+			} catch (error) {
+				throw new Error(`OpenCode TUI did not show /sandbox status: ${visibleText().slice(-3000)}`, { cause: error });
+			} finally {
+				terminal.kill();
+				await stopped;
+			}
+		}
 
 		const toggle = await createSession();
 		await api(`session/${toggle.id}/command`, { name: "sandbox", text: "off" });
