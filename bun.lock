@@ -9,6 +9,18 @@
         "vitest": "5.1.2",
       },
     },
+    "packages/opencode-headroom": {
+      "name": "@casualjim/opencode-headroom",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@opencode/plugin": "2.6.7",
+        "effect": "4.1.0",
+      },
+      "peerDependencies": {
+        "@opencode/plugin": "2.6.7",
+        "effect": "4.1.0",
+      },
+    },
     "packages/opencode-heimdall": {
       "name": "@casualjim/opencode-heimdall",
       "version": "0.0.0",
@@ -166,6 +178,8 @@
     "@casualjim/heimdall-sandbox-linux-arm64": ["@casualjim/heimdall-sandbox-linux-arm64@0.3.2", "", { "os": "linux", "cpu": "arm64", "bin": { "heimdall-sandbox": "bin/heimdall-sandbox" } }, "sha512-RBuRgrZx78HDPA5+fM875GMgkXBAF+u/+VIBYr/hKzG4RXF2vdCfCXwuEv/1935V7P1fisJ2NT0wEtjoS+dJhg=="],
 
     "@casualjim/heimdall-sandbox-linux-x64": ["@casualjim/heimdall-sandbox-linux-x64@0.3.2", "", { "os": "linux", "cpu": "x64", "bin": { "heimdall-sandbox": "bin/heimdall-sandbox" } }, "sha512-xgae5aqTmLvcYnxMaaZ9Ox8GimPCs4pTL7+rMe92wtEXdtYde0a1YeByML2mXlHRg3LXKOKDf3lKl+raP0eUzQ=="],
+
+    "@casualjim/opencode-headroom": ["@casualjim/opencode-headroom@workspace:packages/opencode-headroom"],
 
     "@casualjim/opencode-heimdall": ["@casualjim/opencode-heimdall@workspace:packages/opencode-heimdall"],
 

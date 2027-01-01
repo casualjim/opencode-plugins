@@ -75,3 +75,9 @@ OpenCode records for background jobs.
 OpenCode 2.6.7: turn checkpoints and rewind, stacked GitHub PRs, and JJ/Git
 publish alignment. Use `/jj-checkpoints` for checkpoint actions or `/jj-rewind`
 to rewind or fork the conversation with an optional JJ restore.
+
+## Headroom
+
+[`packages/opencode-headroom`](packages/opencode-headroom/README.md) ports
+Pi’s tool-output compression to OpenCode. It uses Headroom’s compression API
+and keeps model traffic on its normal provider connection.

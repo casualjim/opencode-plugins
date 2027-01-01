@@ -1,0 +1,23 @@
+{
+  "name": "@casualjim/opencode-headroom",
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src"],
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "bun check --no-script --project ../../tsconfig.json",
+    "pack:check": "npm pack --dry-run",
+    "check": "bun run typecheck && bun run pack:check"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": "2.6.7",
+    "effect": "4.1.0"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.6.7",
+    "effect": "4.1.0"
+  }
+}
